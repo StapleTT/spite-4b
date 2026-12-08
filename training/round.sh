@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # One round (SFT distillation, or DPO=1 for coherence DPO): fresh prompts (self-chat + multi-turn chat + tweets) -> sample -> judge coherence -> select -> train -> eval.
 #   bash round.sh <round number> <init adapter dir> [extra train.py args...]
-# Env: MODEL (default Qwen3.5-4B-Base), BATCH (sampling batch, default 64 for 16 GB), DPO=1.
+# Env: MODEL (default Qwen3.5-4B-Base), BATCH (sampling batch, default 64 for 16 GB), DPO=1,
+#      JUDGE=4b (old small judge instead of the 35B), TEACH (teacher lines per round, default 2000).
 # Steps whose output file already exists are skipped, so rerunning resumes a crashed round.
 set -euo pipefail
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
@@ -9,21 +10,30 @@ N=$1; INIT=$2; shift 2
 P=.venv/bin/python; M=${MODEL:-unsloth/Qwen3.5-4B-Base}
 
 [ -f prompts_r$N.jsonl ] || {
-  $P mine_prompts.py --threads threads --shards 0-8 --n-prompts 9000 --max-ctx 9 --seed $((N + 10)) \
+  $P mine_prompts.py --threads threads --shards 0-8 --n-prompts 9000 --max-ctx 9 --no-game --seed $((N + 10)) \
     --exclude ../benchmark/insults.jsonl --out prompts_chat_r$N.jsonl --prefix r$N
   # long chats with the bot's own past replies as earlier B lines (from the 5 newest rounds' picks);
-  # the first round has no past picks, so it uses only real chat and tweets
+  # general lines (gen_prompts.py) as the final A line; the first round has no past picks, so it skips this
   PIECES=$(ls -t winners_r*.jsonl pairs_r*.jsonl 2>/dev/null | head -5 || true)
   if [ -n "$PIECES" ]; then
-    $P make_selfchat.py --finals prompts_chat_r$N.jsonl --pieces $PIECES --seed $N --out selfchat_r$N.jsonl
-    SRC="--source selfchat=selfchat_r$N.jsonl:2500 --source chat=prompts_chat_r$N.jsonl:3500"
+    $P make_selfchat.py --finals ext/general.jsonl --pieces $PIECES --seed $N --out selfchat_r$N.jsonl
+    SRC="--source selfchat=selfchat_r$N.jsonl:2500 --source general=ext/general.jsonl:3000 --source chat=prompts_chat_r$N.jsonl:1000"
   else
-    SRC="--source chat=prompts_chat_r$N.jsonl:6000"
+    SRC="--source general=ext/general.jsonl:5000 --source chat=prompts_chat_r$N.jsonl:1500"
   fi
-  $P build_prompts.py $SRC --source tweets=ext/tweets.jsonl:2000 --seed $((N + 10)) --ban ../benchmark/insults.jsonl --out prompts_r$N.jsonl
+  $P build_prompts.py $SRC --source tweets=ext/tweets.jsonl:1500 --seed $((N + 10)) --ban ../benchmark/insults.jsonl --out prompts_r$N.jsonl
 }
 [ -f raw_r$N.jsonl ] || $P sample.py --model $M --prompts prompts_r$N.jsonl --adapter $INIT --n 12 --temperature 1.0 --batch ${BATCH:-64} --score --out raw_r$N.jsonl
-[ -f raw_r${N}_j.jsonl ] || $P judge.py raw_r$N.jsonl --out raw_r${N}_j.jsonl --top 6
+if [ ! -f raw_r${N}_j.jsonl ]; then
+  if [ "${JUDGE:-35b}" = 4b ]; then  # JUDGE=4b: the old small coherence judge, no teacher
+    $P judge.py raw_r$N.jsonl --out raw_r${N}_j.jsonl --top 6
+  else  # the 35B judge ranks the candidates and writes teacher lines for some prompts
+    bash judge_server.sh start
+    trap 'bash judge_server.sh stop' EXIT
+    $P judge35.py raw_r$N.jsonl --out raw_r${N}_j.jsonl --top 5 --teach ${TEACH:-2000}
+    bash judge_server.sh stop; trap - EXIT
+  fi
+fi
 if [ "${DPO:-0}" = 1 ]; then  # DPO=1: prefer coherent winners over incoherent candidates (on-policy pairs)
   $P make_coh_pairs.py raw_r${N}_j.jsonl --out pairs_r$N.jsonl
   rm -rf runs/r$N

@@ -32,7 +32,7 @@ def main() -> None:
         ctx = []
         for ins, rep in rng.sample(pieces, rng.randint(1, a.max_hops)):
             ctx += [f"A: {ins}", f"B: {rep}"]
-        rows.append({"id": f["id"], "insult": f["insult"], "ctx": ctx + f.get("ctx", [])})
+        rows.append({"id": f.get("id", f"s{len(rows)}"), "insult": f.get("insult") or f["text"], "ctx": ctx + f.get("ctx", [])})
     a.out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     print(f"{len(rows)} self-chat prompts from {len(pieces)} past exchanges -> {a.out}")
 

@@ -1,4 +1,4 @@
-"""Fixed-prompt eval for an adapter: coherence (judge.py), insult/threat rates (toxic-bert), variety, bad habits.
+"""Fixed-prompt eval for an adapter: quality 1-5 (the 35B judge, judge35.py, as score/2), insult/threat rates (toxic-bert), variety, bad habits.
 
     python eval.py --adapter runs/distill1/final --name distill1
 
@@ -50,7 +50,9 @@ def main() -> None:
     import torch
 
     import train as T
-    from judge import Judge
+    import subprocess
+
+    import judge35
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--adapter", type=Path, required=True)
@@ -82,9 +84,19 @@ def main() -> None:
         r["toxw"] = sum(rerank.TOX_W2.get(k, 0) * v for k, v in r["tox"].items())
     del clf
     gc.collect(); torch.cuda.empty_cache()
-    j = Judge()
-    for r, c in zip(rows, j([(rerank.prompt_text(r), r["reply"]) for r in rows])):
-        r["coh"] = c
+    # the 35B judge ranks each prompt's replies against each other, same as in training
+    subprocess.run(["bash", "judge_server.sh", "start"], check=True)
+    try:
+        by = {}
+        for r in rows:
+            by.setdefault(r["id"], []).append(r)
+        for rs in by.values():
+            item = {"insult": rs[0]["insult"], "ctx": rs[0]["ctx"], "cands": [[r["reply"]] for r in rs]}
+            got = judge35.grade(item, list(range(len(rs))))
+            for k, r in enumerate(rs):
+                r["coh"] = got.get(k, 1.0)
+    finally:
+        subprocess.run(["bash", "judge_server.sh", "stop"])
 
     m = metrics(rows)
     out = Path("evals"); out.mkdir(exist_ok=True)

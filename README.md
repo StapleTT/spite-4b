@@ -1,15 +1,17 @@
 # spite-4b
 
-A deliberately toxic chat bot fine-tuned from Qwen3.5-4B on CS2 chat logs. Local toy, not for deployment.
+A deliberately toxic chat bot fine-tuned from Qwen3.5-4B, built for general insults and trash talk. Local
+toy, not for deployment.
 
 > [!WARNING]
 > This model is built to insult, swear, use slurs and make threats. The code's word lists, filters and
 > test prompts contain that content too. It's a personal toy for chatting with locally: don't hook it up
 > to real games, chats or people.
 
-spite is a LoRA on `unsloth/Qwen3.5-4B-Base`. It first learns from real CS2 chat, then trains on its own
-best replies over many rounds. A local LLM judge keeps those replies coherent, and later rounds also train
-it to stop repeating itself in long chats.
+spite is a LoRA on `unsloth/Qwen3.5-4B-Base`. It first learns how people talk from real CS2 chat logs, then
+self-trains on general arguments and insults (not game talk), learning from its own
+best replies over many rounds. A larger local model judges those replies and writes clever example
+comebacks for it to learn from, and later rounds also train it to stop repeating itself in long chats.
 
 It's a fork of [EBLAN](https://github.com/face-hh/eblan) by FaceDev (MIT). The original write-up is in
 [`training/README.md`](training/README.md). This repo changes the pipeline to fit a 16 GB GPU, adds the
@@ -41,7 +43,7 @@ The scripts call `.venv/bin/python` directly, so keep the venv at `training/.ven
 ## Training
 
 Training runs in three parts: prepare the data, train the base stages, then run self-training rounds.
-On a 16 GB card, expect about a day for the first two parts and about 2.5 hours per round.
+On a 16 GB card, expect about a day for the first two parts and about 4 hours per round.
 
 ### 1. Get the data
 
@@ -49,6 +51,15 @@ On a 16 GB card, expect about a day for the first two parts and about 2.5 hours 
 hf download facedev0/cs2-chat-toxicity-5m --repo-type dataset --local-dir hf_cs2
 hf download tdavidson/hate_speech_offensive --repo-type dataset --local-dir ext/hso
 python prep_tweets.py                # -> ext/tweets.jsonl, extra insult prompts from tweets
+```
+
+The self-training rounds mostly use general chat lines written by the judge model (see step 5). Generate
+them once:
+
+```bash
+bash judge_server.sh start
+python gen_prompts.py --n 12000      # -> ext/general.jsonl, about 20 minutes
+bash judge_server.sh stop
 ```
 
 ### 2. Prepare the chat
@@ -95,13 +106,21 @@ This trains three LoRA stages in a row: relevant chat, then toxic chat, then com
 
 Each round:
 
-1. Builds 8,000 fresh prompts: real multi-turn chat, insulting tweets, and long chats made from the bot's
-   own earlier replies.
+1. Builds 8,000 prompts, almost all general rather than game talk:
+   - 3,000 general lines (`ext/general.jsonl`);
+   - 2,500 long chats made from the bot's own earlier replies, ending in a general line;
+   - 1,500 insulting tweets;
+   - 1,000 lines from real chat, with any mention of the game filtered out.
 2. Samples 12 replies per prompt and scores them for toxicity and relevance.
-3. Has a local judge (`Qwen/Qwen3-4B-Instruct-2507`) rate each reply's coherence.
+3. Starts a judge model, [`Qwen3.6-35B-A3B-Uncensored`](https://huggingface.co/HauhauCS/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive)
+   (Q4_K_M, about 20 GB, run with llama-server). It does two jobs:
+   - writes its own comeback for 2,000 of the prompts, as extra candidates;
+   - ranks each prompt's candidates from 1 to 10 on whether they make sense, use what A said, and are
+     clever.
 4. Trains on the result, in one of two modes:
-   - **sft**: trains on the best coherent reply per prompt, with caps on overused phrases and no replies
-     that repeat the bot's earlier lines.
+   - **sft**: trains on the best reply per prompt, with caps on overused phrases and no replies that
+     repeat the bot's earlier lines. Toxicity counts only up to "clearly insulting"; past that, the
+     judge's score decides.
    - **dpo**: trains the model to prefer those replies over incoherent or repeating ones.
 5. Runs the evals and saves the adapter to `runs/rN/final`.
 
@@ -121,15 +140,20 @@ What worked best was a few SFT rounds first, then alternating one SFT round with
 improves insults but makes replies samey; DPO brings coherence back. Running two DPO epochs in a row
 collapsed the model onto a few templates.
 
+The judge doesn't fit in 16 GB, so part of it runs on the CPU (12 threads, `JUDGE_THREADS`) and uses
+about 15 GB of RAM during that step. `round.sh` starts and stops it on its own; it expects `llama-server`
+on your PATH (or set `LLAMA_SERVER`) and downloads the model on first use. To use the old, faster judge
+(`Qwen/Qwen3-4B-Instruct-2507`, coherence only, no teacher lines), set `JUDGE=4b`.
+
 If a round crashes, rerun the same command: steps whose output files exist are skipped. Nothing else
-should use the GPU during training, including llama-server.
+should use the GPU during training, including your own llama-server.
 
 ### Evals
 
 Every round writes:
 
-- `evals/rN.json`: from 40 single-message test prompts (`eval_prompts.jsonl`), it reports coherence (1–5
-  from the judge), insult and threat rates, phrase variety, echo rate, and a combined `score`.
+- `evals/rN.json`: from 40 single-message test prompts (`eval_prompts.jsonl`), it reports `coherence`
+  (the 35B judge's 1–10 score, halved to 1–5), insult and threat rates, phrase variety, echo rate, and a combined `score`.
 - `evals/rN.selfchat.json`: from scripted 8-turn chats, `self_repeat` is the share of replies that re-say
   one of the bot's earlier replies.
 - `evals/rN.txt` and `evals/rN.selfchat.txt`: every reply, for reading.
@@ -201,6 +225,7 @@ training/          all pipeline code; data, runs/ and evals/ are created here an
   chat.py          terminal chat
   export_merged.py merge an adapter for llama.cpp (and the chat template)
   stamp_gguf.py    add the template and defaults to a GGUF
+  judge35.py       35B judge and teacher (judge_server.sh starts its llama-server)
 benchmark/         EBLAN's insult benchmark; its prompts are kept out of training
 ```
 

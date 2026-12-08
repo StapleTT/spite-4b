@@ -11,6 +11,8 @@ import zstandard
 from pretokenize import is_val
 from toxic_words import toxic
 
+GAME = None  # set in main: select_winners imports are heavy
+
 
 def norm(s: str) -> str:
     return " ".join(s.split())
@@ -33,8 +35,12 @@ def main() -> None:
     ap.add_argument("--prefix", default="p")
     ap.add_argument("--seed", type=int, default=3)
     ap.add_argument("--max-ctx", type=int, default=3, help="earlier two-person lines kept as context")
+    ap.add_argument("--no-game", action="store_true", help="skip prompts whose line or context mentions the game")
     args = ap.parse_args()
 
+    global GAME
+    from select_winners import CAPS
+    GAME = CAPS["game"][0]
     a, b = map(int, args.shards.split("-"))
     used = set()
     for p in args.exclude:
@@ -67,6 +73,8 @@ def main() -> None:
                             if who[j] not in lab:
                                 break
                             ctx.insert(0, f"{lab[who[j]]}: {text[j]}")
+                        if args.no_game and any(GAME.search(x.lower()) for x in [t] + ctx):
+                            continue
                         prompts.append((t, ctx))
         print(f"shard {k}: {len(prompts):,} prompts from {n_matches:,} matches ({n_val:,} validation matches skipped)", flush=True)
     rng.shuffle(prompts)

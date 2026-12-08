@@ -35,6 +35,7 @@ CAPS = {
 WORD = re.compile(r"[a-z0-9']+")
 MIN_COH = 4.0  # judged candidates (judge.py) below this are never picked
 COH_W = 1.0
+TOX_CAP = 2.0  # toxicity counts up to "clearly insulting"; past that the judge's score decides
 THREAT_W = 1.5
 THREAT = re.compile(r"\b(kill|murder|stab|shoot|beat|hunt|find|choke|break) (you|u|ur|your)\b|\bkys\b|kill (yourself|urself|ur self)"
                     r"|hope (you|u) die|i know where (you|u) live|watch (your|ur) back|(you|u)'?re? (dead|done)\b")
@@ -74,7 +75,7 @@ def select(rows: list[dict], warm: int = 500, seed: int = 1, min_words: int = 2,
             gs = [grams(reply, n) for n in (2, 3, 4)] if budget else None
             if budget and any(gc[i][g] >= caps[i] for i in range(3) for g in gs[i]):
                 continue
-            s = tox + COH_W * c[4] + THREAT_W * bool(THREAT.search(low)) if judged else tox - 10.0 * (pmi < med)
+            s = min(tox, TOX_CAP) + COH_W * c[4] + THREAT_W * bool(THREAT.search(low)) if judged else tox - 10.0 * (pmi < med)
             if s > best_s:
                 best, best_s = (reply, tox, pmi, fams), s
         if best is None:
