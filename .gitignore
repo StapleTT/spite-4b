@@ -1,0 +1,29 @@
+__pycache__/
+
+# training/: track code only. Data, checkpoints, logs and generated replies stay local
+# (they're many GB and full of slurs and threats).
+training/*
+!training/*.py
+!training/*.sh
+!training/requirements.txt
+!training/README.md
+!training/slurs.txt
+!training/eval_prompts.jsonl
+
+benchmark/replies/
+benchmark/scores/
+benchmark/REPORT.md
+
+# exports and weights, wherever they're written
+*.gguf
+*.safetensors
+*.bin
+merged/
+
+# local environment, secrets, logs, editor and OS files
+.venv/
+.env
+*.log
+.vscode/
+.idea/
+.DS_Store
