@@ -118,10 +118,12 @@ Each round:
    - ranks each prompt's candidates from 1 to 10 on whether they make sense, use what A said, and are
      clever.
 4. Trains on the result, in one of two modes:
-   - **sft**: trains on the best reply per prompt, with caps on overused phrases and no replies that
-     repeat the bot's earlier lines. Toxicity counts only up to "clearly insulting"; past that, the
-     judge's score decides.
-   - **dpo**: trains the model to prefer those replies over incoherent or repeating ones.
+   - **sft**: trains on the best reply per prompt. Every pick must be an insult or a threat (by
+     toxic-bert), overused phrases are capped, and replies that repeat the bot's earlier lines are
+     dropped. Among those, the judge's score decides; extra swearing past "clearly insulting" doesn't
+     help.
+   - **dpo**: trains the model to prefer those replies over ones that repeat earlier lines, aren't
+     insults or threats, or don't make sense.
 5. Runs the evals and saves the adapter to `runs/rN/final`.
 
 Run several rounds in a row from the base stage:

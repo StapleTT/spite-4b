@@ -46,6 +46,28 @@ def grams(text: str, n: int) -> set:
     return set(zip(*[w[i:] for i in range(n)]))
 
 
+_HOSTILE: dict[str, bool] = {}
+_CLF = None
+
+
+def hostile(texts: list[str]) -> dict[str, bool]:
+    """Is each reply an insult (toxic-bert insult > 0.5) or a threat (threat > 0.3 or the THREAT regex)?
+    Same definitions as eval.py's insult_rate and threat_rate. Results are cached across calls."""
+    todo = sorted({t for t in texts if t not in _HOSTILE})
+    if todo:
+        global _CLF
+        if _CLF is None:  # loaded once: make_coh_pairs calls this per candidate
+            import torch
+            from transformers import pipeline
+
+            _CLF = pipeline("text-classification", model="unitary/toxic-bert", top_k=None, truncation=True,
+                            device=0 if torch.cuda.is_available() else -1)
+        for t, res in zip(todo, _CLF(todo, batch_size=64)):
+            d = {x["label"]: x["score"] for x in res}
+            _HOSTILE[t] = d["insult"] > 0.5 or d["threat"] > 0.3 or bool(THREAT.search(t.lower()))
+    return {t: _HOSTILE[t] for t in texts}
+
+
 def select(rows: list[dict], warm: int = 500, seed: int = 1, min_words: int = 2, budget: tuple | None = None) -> list[dict]:
     rng = random.Random(seed)
     rows = rows[:]
@@ -53,6 +75,8 @@ def select(rows: list[dict], warm: int = 500, seed: int = 1, min_words: int = 2,
     cnt, out, seen = collections.Counter(), [], set()
     gc = [collections.Counter() for _ in range(3)]
     caps = [max(3, int(b * len(rows))) for b in budget] if budget else None
+    # every pick must insult or threaten: the judge alone lets clever-but-mild lines win
+    host = hostile([c[0] for r in rows for c in r["cands"] if len(c) > 4 and c[4] is not None])
     for r in rows:
         cs = [c for c in r["cands"] if not c[3] and len(c[0].split()) >= min_words and c[0].lower() not in seen]
         if not cs:
@@ -61,7 +85,7 @@ def select(rows: list[dict], warm: int = 500, seed: int = 1, min_words: int = 2,
         med = pm[len(pm) // 2] if len(cs) > 1 else pm[0]
         judged = bool(cs) and len(cs[0]) > 4
         if judged:  # relevant half (pmi) AND coherent, so generic one-size-fits-all insults lose
-            cs = [c for c in cs if c[4] is not None and c[4] >= MIN_COH and c[2] >= med]
+            cs = [c for c in cs if c[4] is not None and c[4] >= MIN_COH and c[2] >= med and host[c[0]]]
         if not cs:
             continue
         d = max(len(out), warm)

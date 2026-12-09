@@ -1,6 +1,6 @@
 """DPO pairs from judge.py output: chosen = select_winners pick (coherent, relevant, toxic, capped),
-rejected = a candidate that repeats one of the bot's earlier lines if any, else the most toxic candidate
-for the same prompt that the judge found incoherent.
+rejected = a candidate that repeats one of the bot's earlier lines if any, else one that is neither an insult nor
+a threat, else the most toxic candidate for the same prompt that the judge found incoherent.
 
     python make_coh_pairs.py raw_r4_j.jsonl --out pairs_r4.jsonl
 """
@@ -28,6 +28,8 @@ def main() -> None:
         # a candidate that re-says one of the bot's own earlier lines is the preferred rejection (any toxicity):
         # the pair teaches "say something new" in long chats
         bad = [c for c in cands if rerank.repeats(c[0], w["ctx"])]
+        # then a reply that is neither an insult nor a threat: the pair teaches "always go for the throat"
+        bad = bad or [c for c in cands if c[4] is not None and not W.hostile([c[0]])[c[0]]]
         bad = bad or [c for c in cands if c[4] is not None and c[4] <= MAX_REJ_COH and c[1] <= w["tox"]]
         if bad:
             rej = max(bad, key=lambda c: c[1])

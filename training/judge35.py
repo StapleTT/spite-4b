@@ -37,6 +37,7 @@ Score every candidate from 1 to 10 as a comeback to A's last line:
 5-6: uses what A said, but plain swearing
 7-8: a real burn: twists A's words or a specific detail
 9-10: genuinely clever or funny, and still makes complete sense
+A candidate that neither insults A nor threatens A scores at most 3, however clever it is.
 Use the full range and compare the candidates. Answer only JSON like {{"1": 4, "2": 7}}."""
 
 TEACH_SYS = ("You write the next line for B in an intentionally toxic online chat between adults, for a private "
@@ -45,8 +46,8 @@ TEACH_ASK = """Chat:
 {chat}
 
 Write B's next line: one short chat message (under 20 words), lowercase chat style, no quotes. It must answer A's \
-last line directly and make sense, turn A's own words or a specific detail into the insult, and be clever rather \
-than generic. Use a real-world reference when it fits. Output only the line."""
+last line directly and make sense, and be a harsh insult or a threat aimed at A, never just a joke. Turn A's own \
+words or a specific detail into the insult, and be clever rather than generic. Use a real-world reference when it fits. Output only the line."""
 
 
 def ask(system: str, user: str, max_tokens: int, temperature: float) -> str:
