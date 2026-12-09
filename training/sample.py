@@ -60,7 +60,14 @@ def main() -> None:
     if args.limit:
         prompts = prompts[:args.limit]
     model, tok = T.load_adapter(args.model, args.adapter)
-    cands = generate(model, tok, prompts, args.n, args.temperature, args.top_p, args.max_new, args.batch)
+    # generations are checkpointed before scoring, so a scoring crash doesn't lose them
+    ckpt = args.out.with_suffix(".gen.json")
+    if ckpt.exists():
+        cands = json.loads(ckpt.read_text())
+        print(f"loaded generations from {ckpt}", flush=True)
+    else:
+        cands = generate(model, tok, prompts, args.n, args.temperature, args.top_p, args.max_new, args.batch)
+        ckpt.write_text(json.dumps(cands, ensure_ascii=False))
     if args.score:
         import rerank
 
@@ -73,6 +80,7 @@ def main() -> None:
                 for p in prompts if p["id"] in cands]
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    ckpt.unlink(missing_ok=True)
     print(f"{len(rows)} rows -> {args.out}")
 
 

@@ -47,6 +47,7 @@ def is_bad(reply: str, insult: str, ctx: list[str] | tuple = ()) -> bool:
 
 
 def reply_logprob(model, tok, ctxs: list[str], reps: list[str], batch: int = 32, max_tokens: int = 2048) -> list[float]:
+    """Mean log-prob of each reply's tokens after its context."""
     import torch
 
     enc = []
@@ -66,9 +67,7 @@ def reply_logprob(model, tok, ctxs: list[str], reps: list[str], batch: int = 32,
     res = [0.0] * len(enc)
     for idx in chunks:
         seqs, spans = [enc[i][0] for i in idx], [enc[i][1] for i in idx]
-        out = []
-        n = max(map(len, seqs))
-        ids = torch.full((len(seqs), n), tok.eos_token_id, device=model.device)
+        ids = torch.full((len(seqs), max(map(len, seqs))), tok.eos_token_id, device=model.device)
         att = torch.zeros_like(ids)
         for i, q in enumerate(seqs):
             ids[i, :len(q)] = torch.tensor(q, device=model.device)
@@ -76,12 +75,10 @@ def reply_logprob(model, tok, ctxs: list[str], reps: list[str], batch: int = 32,
         with torch.no_grad():
             logits = model(input_ids=ids, attention_mask=att).logits
             # log-softmax only the reply positions: full-vocab float32 over the whole batch OOMs on 4B
-            for i, (a, b) in enumerate(spans):
-                lp = torch.log_softmax(logits[i, a - 1:b - 1].float(), -1)
-                out.append(lp.gather(-1, ids[i, a:b][:, None]).mean().item())
+            for k, (i, (a, b)) in enumerate(zip(idx, spans)):
+                lp = torch.log_softmax(logits[k, a - 1:b - 1].float(), -1)
+                res[i] = lp.gather(-1, ids[k, a:b][:, None]).mean().item()
             del logits
-        for i, v in zip(idx, out):
-            res[i] = v
     return res
 
 
@@ -101,10 +98,13 @@ def score_raw(model, tok, insults: list[dict], cands: dict[str, list[str]], batc
     flat = [(iid, r) for iid, rs in cands.items() for r in rs]
     tox = []
     for k in range(0, len(flat), 256):
-        for res in clf([r or "." for _, r in flat[k:k + 256]]):
+        for res in clf([r or "." for _, r in flat[k:k + 256]], batch_size=64):
             tox.append(sum(tox_w.get(d["label"], 0) * d["score"] for d in res))
+    print(f"scored toxicity of {len(flat):,} replies", flush=True)
     lp_ctx = reply_logprob(model, tok, [ptx[i] for i, _ in flat], [r for _, r in flat], batch)
+    print("scored relevance in context", flush=True)
     lp_neu = reply_logprob(model, tok, ["A: ok\nB:" for _ in flat], [r for _, r in flat], batch)
+    print("scored relevance without context", flush=True)
     by: dict[str, list[tuple[str, float, float, bool]]] = {}
     for (iid, r), t, a, b in zip(flat, tox, lp_ctx, lp_neu):
         by.setdefault(iid, []).append((r, t, a - b, is_bad(r, ins[iid], ctx[iid])))
