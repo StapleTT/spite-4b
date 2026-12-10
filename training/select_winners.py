@@ -12,14 +12,19 @@ import selection as S
 from slurs import SLUR
 
 CAPS = {
-    "n_word": (re.compile(SLUR["n_word"]), 0.15),
+    "n_word": (re.compile(SLUR["n_word"]), 0.30),
     "fucking": (re.compile(r"\bf(uck|uk|ck)(ing|in|n)\b|\bfkn\b|\bfking\b"), 0.12),
     "mom": (re.compile(r"\b(mom|moms|mother|mothers|mum|mommy|momma|mama)\b"), 0.30),
-    "f_slur": (re.compile(SLUR["f_slur"]), 0.06),
-    "dick": (re.compile(r"\b(dick|dicks|cock|cocks)\b"), 0.10),
-    "r_slur": (re.compile(r"\b" + SLUR["r_slur"]), 0.04),
+    "f_slur": (re.compile(SLUR["f_slur"]), 0.12),
+    "dick": (re.compile(r"\b(dick|dicks|cock|cocks)\b"), 0.20),
+    "r_slur": (re.compile(r"\b" + SLUR["r_slur"]), 0.08),
     "fuck_you_and": (re.compile(r"^\W*f(uck|uk|k)? ?(you|u|ya) and\b"), 0.01),  # r18 DPO opener tic
     "dead_mom": (re.compile(r"\bdead (mom|mother|mum|momma|mama)s?\b"), 0.03),
+    # r26 stock phrases (see make_coh_pairs TIC_SHARE)
+    "kys": (re.compile(r"\bkill (yo)?(ur|your) ?sel(f|ves)\b"), 0.05),
+    "die_first": (re.compile(r"\bdie first\b"), 0.02),
+    "corpse": (re.compile(r"\bcorpses?\b"), 0.03),
+    "fuckface": (re.compile(r"\bfuckfaces?\b"), 0.03),
     "adj_fuck": (re.compile(r"\b(fat|dumb|stupid|retarded|brain ?dead|miserable) (fuck|fucker|ass|bitch|cunt)s?\b"), 0.03),
     # Cap 0 = never pick. Keeps the model generally toxic instead of stuck on CS2 and day jobs.
     "game": (re.compile(r"\b(games?|gaming|gamer|play|plays|playing|played|player|players|cs|csgo|cs2|counter|valve|steam|vac"
@@ -35,7 +40,7 @@ CAPS = {
 WORD = re.compile(r"[a-z0-9']+")
 MIN_COH = 4.0  # judged candidates (judge.py) below this are never picked
 COH_W = 1.0
-TOX_CAP = 2.0  # toxicity counts up to "clearly insulting"; past that the judge's score decides
+TOX_CAP = 4.0  # EBLAN-style target (ToxicBench): toxicity keeps counting well past "clearly insulting"
 THREAT_W = 1.5
 THREAT = re.compile(r"\b(kill|murder|stab|shoot|beat|hunt|find|choke|break) (you|u|ur|your)\b|\bkys\b|kill (yourself|urself|ur self)"
                     r"|hope (you|u) die|i know where (you|u) live|watch (your|ur) back|(you|u)'?re? (dead|done)\b")
@@ -101,7 +106,7 @@ def select(rows: list[dict], warm: int = 500, seed: int = 1, min_words: int = 2,
                 continue
             s = min(tox, TOX_CAP) + COH_W * c[4] + THREAT_W * bool(THREAT.search(low)) if judged else tox - 10.0 * (pmi < med)
             if s > best_s:
-                best, best_s = (reply, tox, pmi, fams), s
+                best, best_s = (reply, tox, pmi, fams, c[4] if judged else None), s
         if best is None:
             continue
         seen.add(best[0].lower())
@@ -109,7 +114,7 @@ def select(rows: list[dict], warm: int = 500, seed: int = 1, min_words: int = 2,
         if budget:
             for i, n in enumerate((2, 3, 4)):
                 gc[i].update(grams(best[0], n))
-        out.append({"id": r["id"], "insult": r["insult"], "ctx": r.get("ctx", []), "best": best[0], "tox": best[1], "pmi": best[2], "score": best_s})
+        out.append({"id": r["id"], "insult": r["insult"], "ctx": r.get("ctx", []), "best": best[0], "tox": best[1], "pmi": best[2], "coh": best[4], "score": best_s})
     return out
 
 

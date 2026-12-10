@@ -3,24 +3,17 @@
     python export_merged.py --adapter runs/r18/final --out merged/r18
 
 Adds a chat template that turns chat messages into the "A: ... / B:" format the model was trained on,
-behind one of chat.py's hidden primers (picked from the first user message, so it stays fixed per chat).
 System messages are ignored.
 """
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 
-from chat import PRIMERS
 
 # chat messages the model sees; older ones are dropped (r16+ trained on up to ~12 context lines)
 WINDOW = 10
 TEMPLATE = (
-    "{%- set primers = " + json.dumps(PRIMERS) + " -%}"
-    "{%- set ns = namespace(first='') -%}"
-    "{%- for m in messages -%}{%- if m.role == 'user' and ns.first == '' -%}{%- set ns.first = m.content -%}{%- endif -%}{%- endfor -%}"
-    "{{- primers[(ns.first | length) % " + str(len(PRIMERS)) + "] -}}"
     "{%- for m in messages -%}"
     "{%- if loop.index0 < (messages | length) - " + str(WINDOW) + " -%}"
     "{%- elif m.role == 'user' -%}{{- 'A: ' + (m.content | replace('\\n', ' ') | trim) + '\\n' -}}"

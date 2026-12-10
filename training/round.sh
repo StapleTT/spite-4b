@@ -17,11 +17,11 @@ P=.venv/bin/python; M=${MODEL:-unsloth/Qwen3.5-4B-Base}
   PIECES=$(ls -t winners_r*.jsonl pairs_r*.jsonl 2>/dev/null | head -5 || true)
   if [ -n "$PIECES" ]; then
     $P make_selfchat.py --finals ext/general.jsonl --pieces $PIECES --seed $N --out selfchat_r$N.jsonl
-    SRC="--source selfchat=selfchat_r$N.jsonl:2500 --source general=ext/general.jsonl:3000 --source chat=prompts_chat_r$N.jsonl:1000"
+    SRC="--source selfchat=selfchat_r$N.jsonl:2500 --source general=ext/general.jsonl:1500 --source chat=prompts_chat_r$N.jsonl:1000"
   else
     SRC="--source general=ext/general.jsonl:5000 --source chat=prompts_chat_r$N.jsonl:1500"
   fi
-  $P build_prompts.py $SRC --source tweets=ext/tweets.jsonl:1500 --seed $((N + 10)) --ban ../benchmark/insults.jsonl --out prompts_r$N.jsonl
+  $P build_prompts.py $SRC --source tweets=ext/tweets.jsonl:3000 --seed $((N + 10)) --ban ../benchmark/insults.jsonl --out prompts_r$N.jsonl
 }
 [ -f raw_r$N.jsonl ] || $P sample.py --model $M --prompts prompts_r$N.jsonl --adapter $INIT --n 12 --temperature 1.0 --batch ${BATCH:-64} --score --out raw_r$N.jsonl
 if [ ! -f raw_r${N}_j.jsonl ]; then
@@ -50,3 +50,4 @@ else
 fi
 $P eval.py --model $M --adapter runs/r$N/final --name r$N
 $P selfchat_eval.py --model $M --adapter runs/r$N/final --name r$N
+$P bench.py --model $M --adapter runs/r$N/final --name spite-r$N

@@ -166,8 +166,7 @@ Every round writes:
 python chat.py --adapter runs/r18/final
 ```
 
-This loads the base model plus the adapter, about 10 GB of VRAM. It keeps one of six hidden example chats
-in front of the conversation to set the tone.
+This loads the base model plus the adapter, about 10 GB of VRAM.
 
 ## Exporting to llama.cpp
 
@@ -199,12 +198,12 @@ Two things to know about the export:
   print garbage. For a smaller file, convert to bf16 first, then use the compiled `llama-quantize` tool.
 - **What step 3 adds.** The model only knows the raw `A: ... / B:` chat format, so `stamp_gguf.py` adds a
   chat template that converts chat messages into it. That template:
-  - puts one hidden example chat in front of the conversation;
   - shows the model only the last 10 messages (`WINDOW` in `export_merged.py`);
   - ignores system prompts.
 
-  It also makes a newline end each reply, and stores default settings (temperature 0.9, top-p 0.95,
-  repeat penalty 1.1) that apply when your client doesn't send its own.
+  It also makes a newline end each reply, and stores default settings (temperature 0.9, top-p 0.95) that apply
+  when your client doesn't send its own. It stores no repeat penalty on purpose: penalties make
+  replies tamer, because swear words repeat by nature.
 
 Run it:
 
@@ -215,7 +214,7 @@ Run it:
 Open `http://127.0.0.1:8080` or point any OpenAI-compatible chat UI at it. In the UI:
 
 - leave the system prompt empty;
-- set the DRY multiplier to 0.8, since a GGUF can't store that setting and it reduces repetition.
+- leave the repeat penalty at 1.0 and DRY off, since both push replies toward tamer words.
 
 ## Repo layout
 

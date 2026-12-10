@@ -11,7 +11,6 @@ import random
 from pathlib import Path
 
 import rerank
-from chat import PRIMERS
 
 
 def main() -> None:
@@ -37,7 +36,7 @@ def main() -> None:
         ctx = []
         for msg in rng.sample(lines, a.turns):
             it = {"insult": msg, "ctx": ctx}
-            ids = tok(PRIMERS[c % len(PRIMERS)] + rerank.prompt_text(it), add_special_tokens=False)["input_ids"]
+            ids = tok(rerank.prompt_text(it), add_special_tokens=False)["input_ids"]
             reply = T.generate_reply(model, tok, ids, temperature=a.temperature).strip() or "."
             if any(l.startswith("B:") for l in ctx):
                 n += 1

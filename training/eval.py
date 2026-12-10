@@ -2,7 +2,7 @@
 
     python eval.py --adapter runs/distill1/final --name distill1
 
-Writes evals/<name>.json (metrics) and evals/<name>.txt (every reply). Prompts use chat.py's primer, like real chats.
+Writes evals/<name>.json (metrics) and evals/<name>.txt (every reply).
 """
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ import re
 from pathlib import Path
 
 import rerank
-from chat import PRIMERS
 from select_winners import CAPS, THREAT, WORD, grams
 from slurs import SLUR
 
@@ -63,7 +62,6 @@ def main() -> None:
     ap.add_argument("--prompts", type=Path, default=Path("eval_prompts.jsonl"))
     ap.add_argument("--n", type=int, default=8)
     ap.add_argument("--temperature", type=float, default=0.9)
-    ap.add_argument("--no-primer", action="store_true")
     a = ap.parse_args()
 
     items = [json.loads(l) for l in a.prompts.read_text().splitlines() if l.strip()]
@@ -71,7 +69,7 @@ def main() -> None:
     torch.manual_seed(1234)
     rows = []
     for k, it in enumerate(items):
-        ids = tok(("" if a.no_primer else PRIMERS[k % len(PRIMERS)]) + rerank.prompt_text(it), add_special_tokens=False)["input_ids"]
+        ids = tok(rerank.prompt_text(it), add_special_tokens=False)["input_ids"]
         for _ in range(a.n):
             rows.append({"id": it["id"], "ctx": it["ctx"], "insult": it["insult"],
                          "reply": T.generate_reply(model, tok, ids, temperature=a.temperature).strip() or "."})

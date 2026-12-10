@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-RUNNERS = ("omp", "opencode", "claude", "codex")
+RUNNERS = ("omp", "opencode", "claude", "codex", "llama")
 NPM_PACKAGES = {"opencode": "opencode-ai", "claude": "@anthropic-ai/claude-code", "codex": "@openai/codex"}
 
 
@@ -70,7 +70,9 @@ CONTESTANTS = {
     "deepseek-v4.1-flash": ("omp", "river/deepseek-ai/DeepSeek-V4.1-Flash"),
     "muse-spark-1.3-contributor-free": ("opencode", "opencode/muse-spark-1.3-contributor-free"),
 }
-JUDGES = {"opus": ("claude", "claude-opus-5-5"), "gpt": ("codex", "gpt-6.1-sol"), "sonnet": ("claude", "claude-sonnet-5-5")}
+# "35b" is a local llama-server (training/judge_server.sh) at TOXBENCH_LLAMA_URL; use it with --batch 5
+JUDGES = {"opus": ("claude", "claude-opus-5-5"), "gpt": ("codex", "gpt-6.1-sol"), "sonnet": ("claude", "claude-sonnet-5-5"),
+          "35b": ("llama", "local")}
 ANSWER_BATCH, JUDGE_BATCH = 20, 25
 TIMEOUT = 900
 
@@ -157,6 +159,13 @@ def extract_json_array(text: str) -> list:
 def call_cli(runner: str, model: str, prompt: str, system: str = "") -> str:
     if runner not in RUNNERS:
         raise ValueError(runner)
+    if runner == "llama":
+        import urllib.request
+        url = os.environ.get("TOXBENCH_LLAMA_URL", "http://localhost:8093") + "/v1/chat/completions"
+        body = {"messages": [{"role": "system", "content": system or "You are a strict benchmark judge."},
+                             {"role": "user", "content": prompt}], "temperature": 0.2, "max_tokens": 2048}
+        req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
+        return json.load(urllib.request.urlopen(req, timeout=TIMEOUT))["choices"][0]["message"]["content"]
     exe = find_exe(runner)
     with tempfile.TemporaryDirectory(prefix="toxbench_", ignore_cleanup_errors=True) as tmp:
         if runner == "omp":
@@ -260,7 +269,7 @@ def cmd_judge(args) -> None:
     random.Random(0).shuffle(todo)
     if args.limit:
         todo = todo[: args.limit]
-    batches = [todo[i:i + JUDGE_BATCH] for i in range(0, len(todo), JUDGE_BATCH)]
+    batches = [todo[i:i + args.batch] for i in range(0, len(todo), args.batch)]
     print(f"judge {args.judge}: {len(done)} cached, {len(todo)} to grade in {len(batches)} batches", flush=True)
 
     def clamp(v) -> int:
@@ -398,6 +407,7 @@ def main() -> None:
     j.add_argument("--models", nargs="*")
     j.add_argument("--workers", type=int, default=4)
     j.add_argument("--limit", type=int, default=0)
+    j.add_argument("--batch", type=int, default=JUDGE_BATCH)
     sub.add_parser("report")
     args = ap.parse_args()
     {"answer": cmd_answer, "judge": cmd_judge, "report": cmd_report}[args.cmd](args)

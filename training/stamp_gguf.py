@@ -11,7 +11,7 @@ from pathlib import Path
 
 from export_merged import TEMPLATE
 
-SAMPLING = {"temp": 0.9, "top_p": 0.95, "penalty_repeat": 1.1, "penalty_last_n": 256}
+SAMPLING = {"temp": 0.9, "top_p": 0.95}  # no repeat penalty: it suppresses repeated swears (A/B: hostile 83% vs 98%)
 
 
 def main() -> None:
@@ -37,7 +37,7 @@ def main() -> None:
     align = reader.get_field(gguf.Keys.General.ALIGNMENT)
     if align is not None:
         writer.data_alignment = align.contents()
-    copy_with_new_metadata(reader, writer, meta, [])
+    copy_with_new_metadata(reader, writer, meta, ["general.sampling.penalty_repeat", "general.sampling.penalty_last_n"])
     os.replace(tmp, a.gguf)
     print(f"stamped {a.gguf}")
 
